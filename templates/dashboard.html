@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1.0"/>
+<title>WiFi Watchdog</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=Barlow:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#080b0f; --bg2:#0d1117; --bg3:#131c26;
+  --border:#1c2d3a; --green:#00e676; --red:#ff1744;
+  --orange:#ff9100; --yellow:#ffd600; --blue:#00b0ff;
+  --text:#cdd8e3; --muted:#435a6a; --white:#e8f0f8;
+  --mono:'IBM Plex Mono',monospace; --ui:'Barlow',sans-serif;
+}
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--text);font-family:var(--ui);min-height:100vh}
+body::before{content:'';position:fixed;inset:0;background:repeating-linear-gradient(0deg,transparent,transparent 3px,rgba(0,230,118,.01) 3px,rgba(0,230,118,.01) 4px);pointer-events:none;z-index:9999}
+
+/* header */
+header{display:flex;align-items:center;justify-content:space-between;padding:16px 28px;border-bottom:1px solid var(--border);background:var(--bg2);position:sticky;top:0;z-index:100}
+.logo{display:flex;align-items:center;gap:12px}
+.logo-icon{width:38px;height:38px;border:2px solid var(--green);border-radius:8px;display:grid;place-items:center;font-size:18px;box-shadow:0 0 14px rgba(0,230,118,.2)}
+.logo-name{font-family:var(--ui);font-weight:800;font-size:1.25rem;letter-spacing:2px;color:var(--green);text-transform:uppercase}
+.logo-sub{font-family:var(--mono);font-size:.62rem;color:var(--muted);letter-spacing:1px}
+.pill{display:flex;align-items:center;gap:7px;border:1px solid var(--green);border-radius:20px;padding:5px 13px;font-family:var(--mono);font-size:.7rem;color:var(--green)}
+.dot{width:6px;height:6px;border-radius:50%;background:var(--green);animation:pulse 1.5s ease-in-out infinite}
+@keyframes pulse{0%,100%{opacity:1;box-shadow:0 0 5px var(--green)}50%{opacity:.3}}
+
+/* main */
+main{padding:22px 28px;display:grid;gap:20px}
+
+/* stat cards */
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px}
+.card{background:var(--bg2);border:1px solid var(--border);border-radius:8px;padding:16px 18px;position:relative;overflow:hidden}
+.card::after{content:'';position:absolute;bottom:0;left:0;right:0;height:2px;background:var(--cc,var(--green));opacity:.7}
+.card.g{--cc:var(--green)}.card.r{--cc:var(--red)}.card.o{--cc:var(--orange)}.card.b{--cc:var(--blue)}
+.c-lbl{font-size:.62rem;letter-spacing:2px;color:var(--muted);text-transform:uppercase;margin-bottom:8px}
+.c-val{font-family:var(--mono);font-size:2rem;font-weight:600;line-height:1}
+.card.g .c-val{color:var(--green)}.card.r .c-val{color:var(--red)}.card.o .c-val{color:var(--orange)}.card.b .c-val{color:var(--blue)}
+.c-sub{font-size:.65rem;color:var(--muted);margin-top:4px}
+
+/* panels */
+.two{display:grid;grid-template-columns:1.4fr 1fr;gap:20px}
+@media(max-width:860px){.two{grid-template-columns:1fr}}
+.panel{background:var(--bg2);border:1px solid var(--border);border-radius:8px;overflow:hidden}
+.ph{padding:12px 18px;border-bottom:1px solid var(--border);background:var(--bg3);display:flex;align-items:center;justify-content:space-between}
+.pt{font-size:.7rem;letter-spacing:2px;text-transform:uppercase;color:var(--green);font-weight:600}
+.pbadge{font-size:.65rem;background:rgba(0,230,118,.1);color:var(--green);border:1px solid rgba(0,230,118,.25);padding:2px 8px;border-radius:10px;font-family:var(--mono)}
+
+/* alert feed */
+#alert-feed{max-height:420px;overflow-y:auto}
+#alert-feed::-webkit-scrollbar{width:3px}
+#alert-feed::-webkit-scrollbar-thumb{background:var(--border)}
+
+.alert-row{padding:13px 18px;border-bottom:1px solid rgba(28,45,58,.5);animation:fadein .3s ease}
+@keyframes fadein{from{opacity:0;transform:translateX(-6px)}to{opacity:1;transform:none}}
+.alert-row:hover{background:rgba(255,23,68,.04)}
+.ar-top{display:flex;align-items:center;gap:8px;margin-bottom:7px}
+.sev{font-size:.62rem;font-weight:700;padding:2px 7px;border-radius:4px;letter-spacing:1px}
+.sev-CRITICAL{background:rgba(255,0,80,.2);color:#ff0050;border:1px solid #ff0050}
+.sev-HIGH{background:rgba(255,23,68,.2);color:var(--red);border:1px solid var(--red)}
+.sev-MEDIUM{background:rgba(255,145,0,.2);color:var(--orange);border:1px solid var(--orange)}
+.sev-LOW{background:rgba(255,214,0,.15);color:var(--yellow);border:1px solid var(--yellow)}
+.ar-ssid{font-family:var(--mono);font-size:.85rem;font-weight:600;color:var(--white)}
+.ar-type{font-size:.65rem;color:var(--muted);letter-spacing:1px;text-transform:uppercase;margin-left:auto}
+.ar-grid{display:grid;grid-template-columns:1fr 1fr;gap:3px 14px}
+.ag-item{font-size:.7rem}.ag-label{color:var(--muted)}.ag-val{color:var(--white);font-family:var(--mono)}
+.ar-detail{font-size:.7rem;color:var(--muted);margin-top:6px;line-height:1.5}
+.empty{padding:48px 18px;text-align:center;color:var(--muted);font-size:.78rem}
+.empty .big{font-size:2.2rem;opacity:.25;margin-bottom:10px}
+
+/* network list */
+#net-list{max-height:420px;overflow-y:auto}
+.net-row{display:flex;align-items:center;gap:12px;padding:11px 18px;border-bottom:1px solid rgba(28,45,58,.5);font-family:var(--mono);font-size:.75rem;transition:background .15s;cursor:default}
+.net-row:hover{background:rgba(0,230,118,.03)}
+.net-ssid{color:var(--white);font-weight:600;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.net-bssid{color:var(--muted);font-size:.68rem;min-width:120px}
+.net-sec{color:var(--blue);font-size:.68rem;min-width:70px}
+.net-sig{font-size:.68rem;min-width:50px;text-align:right}
+.trusted-badge{font-size:.58rem;padding:1px 6px;border-radius:3px;background:rgba(0,230,118,.1);color:var(--green);border:1px solid rgba(0,230,118,.3)}
+.unknown-badge{font-size:.58rem;padding:1px 6px;border-radius:3px;background:rgba(67,90,106,.2);color:var(--muted);border:1px solid rgba(67,90,106,.3)}
+
+/* trusted panel */
+.trust-list{padding:14px 18px;display:grid;gap:10px;max-height:200px;overflow-y:auto}
+.ti{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.ti-ssid{font-family:var(--mono);font-size:.78rem;color:var(--white)}
+.ti-count{font-size:.65rem;color:var(--muted)}
+.ti-rm{font-size:.62rem;padding:2px 8px;border:1px solid var(--red);color:var(--red);background:transparent;border-radius:4px;cursor:pointer;font-family:var(--ui);transition:background .15s}
+.ti-rm:hover{background:rgba(255,23,68,.15)}
+
+/* action bar */
+.action-bar{display:flex;gap:10px;padding:14px 18px;border-top:1px solid var(--border);background:var(--bg3);flex-wrap:wrap}
+.btn{font-family:var(--ui);font-weight:600;font-size:.75rem;letter-spacing:1.5px;text-transform:uppercase;padding:8px 16px;border-radius:4px;border:1px solid;cursor:pointer;background:transparent;transition:all .15s}
+.btn-trust{border-color:var(--green);color:var(--green)}.btn-trust:hover{background:rgba(0,230,118,.1)}
+.btn-scan{border-color:var(--blue);color:var(--blue)}.btn-scan:hover{background:rgba(0,176,255,.1)}
+
+/* signal bar */
+.sig-bar{display:flex;align-items:center;gap:3px}
+.sig-bar span{width:3px;border-radius:1px;background:var(--muted)}
+.sig-bar.s1 span:nth-child(1){background:var(--red)}
+.sig-bar.s2 span:nth-child(1),.sig-bar.s2 span:nth-child(2){background:var(--orange)}
+.sig-bar.s3 span:nth-child(1),.sig-bar.s3 span:nth-child(2),.sig-bar.s3 span:nth-child(3){background:var(--yellow)}
+.sig-bar.s4 span{background:var(--green)}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">
+    <div class="logo-icon">📡</div>
+    <div>
+      <div class="logo-name">WiFi Watchdog</div>
+      <div class="logo-sub">Evil Twin Detection System</div>
+    </div>
+  </div>
+  <div class="pill"><div class="dot"></div><span id="status-txt">MONITORING</span></div>
+</header>
+
+<main>
+
+  <div class="cards">
+    <div class="card g"><div class="c-lbl">Networks Nearby</div><div class="c-val" id="s-near">0</div><div class="c-sub">in last scan</div></div>
+    <div class="card b"><div class="c-lbl">Trusted Networks</div><div class="c-val" id="s-trust">0</div><div class="c-sub">in watchlist</div></div>
+    <div class="card r"><div class="c-lbl">Alerts Fired</div><div class="c-val" id="s-alerts">0</div><div class="c-sub">total detections</div></div>
+    <div class="card r"><div class="c-lbl">Critical Threats</div><div class="c-val" id="s-crit">0</div><div class="c-sub">evil twins detected</div></div>
+    <div class="card o"><div class="c-lbl">Scans Done</div><div class="c-val" id="s-scans">0</div><div class="c-sub">since start</div></div>
+    <div class="card g"><div class="c-lbl">Last Scan</div><div class="c-val" style="font-size:1rem;padding-top:4px" id="s-last">—</div><div class="c-sub">UTC time</div></div>
+  </div>
+
+  <div class="two">
+
+    <!-- Alert Feed -->
+    <div class="panel">
+      <div class="ph"><span class="pt">Alert Feed</span><span class="pbadge" id="alert-count">0 alerts</span></div>
+      <div id="alert-feed"><div class="empty"><div class="big">🛡</div>No threats detected yet.<br>Watchdog is monitoring...</div></div>
+    </div>
+
+    <!-- Right column -->
+    <div style="display:grid;gap:20px;grid-template-rows:auto auto">
+
+      <!-- Trusted Networks -->
+      <div class="panel">
+        <div class="ph"><span class="pt">Trusted Networks</span><span class="pbadge" id="trust-count">0</span></div>
+        <div class="trust-list" id="trust-list"><div style="padding:8px;color:var(--muted);font-size:.72rem">No trusted networks yet.<br>Select a network below and click Trust.</div></div>
+      </div>
+
+      <!-- Nearby Networks -->
+      <div class="panel">
+        <div class="ph"><span class="pt">Nearby Networks</span><span class="pbadge" id="net-count">0</span></div>
+        <div id="net-list"><div class="empty"><div class="big">📶</div>Scanning...</div></div>
+        <div class="action-bar">
+          <button class="btn btn-trust" onclick="trustSelected()">✓ Trust Selected</button>
+          <button class="btn btn-scan" onclick="refreshNetworks()">↺ Refresh</button>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+</main>
+
+<script>
+let allAlerts   = [];
+let allNetworks = [];
+let selected    = null;   // {ssid, bssid, security}
+
+// ── SSE ──────────────────────────────────────
+const src = new EventSource('/api/stream');
+src.onmessage = e => {
+  const d = JSON.parse(e.data);
+  if (d.connected) return;
+  allAlerts.unshift(d);
+  renderAlerts();
+  loadStatus();
+};
+
+// ── Init ─────────────────────────────────────
+async function init() {
+  await Promise.all([loadAlerts(), loadNetworks(), loadTrusted(), loadStatus()]);
+}
+
+async function loadAlerts() {
+  allAlerts = await fetch('/api/alerts').then(r => r.json());
+  renderAlerts();
+}
+
+async function loadNetworks() {
+  allNetworks = await fetch('/api/networks').then(r => r.json());
+  renderNetworks();
+}
+
+async function loadTrusted() {
+  const trusted = await fetch('/api/trusted').then(r => r.json());
+  renderTrusted(trusted);
+  document.getElementById('s-trust').textContent  = Object.keys(trusted).length;
+  document.getElementById('trust-count').textContent = Object.keys(trusted).length;
+}
+
+async function loadStatus() {
+  const s = await fetch('/api/status').then(r => r.json());
+  document.getElementById('s-near').textContent   = allNetworks.length;
+  document.getElementById('s-alerts').textContent = s.alert_count || 0;
+  document.getElementById('s-scans').textContent  = s.scan_count  || 0;
+  document.getElementById('s-trust').textContent  = s.trusted_count || 0;
+  document.getElementById('s-crit').textContent   = allAlerts.filter(a => a.severity === 'CRITICAL').length;
+  if (s.last_scan_at) {
+    document.getElementById('s-last').textContent = new Date(s.last_scan_at).toLocaleTimeString();
+  }
+}
+
+// ── Render alerts ─────────────────────────────
+function renderAlerts() {
+  const el = document.getElementById('alert-feed');
+  document.getElementById('alert-count').textContent = `${allAlerts.length} alerts`;
+  document.getElementById('s-alerts').textContent    = allAlerts.length;
+  document.getElementById('s-crit').textContent      = allAlerts.filter(a => a.severity === 'CRITICAL').length;
+
+  if (!allAlerts.length) {
+    el.innerHTML = '<div class="empty"><div class="big">🛡</div>No threats detected yet.<br>Watchdog is monitoring...</div>';
+    return;
+  }
+
+  el.innerHTML = allAlerts.slice(0,60).map(a => `
+    <div class="alert-row">
+      <div class="ar-top">
+        <span class="sev sev-${a.severity}">${a.severity}</span>
+        <span class="ar-ssid">${esc(a.ssid)}</span>
+        <span class="ar-type">${(a.alert_type||'').replace(/_/g,' ')}</span>
+      </div>
+      <div class="ar-grid">
+        <div class="ag-item"><span class="ag-label">Threat MAC: </span><span class="ag-val">${a.threat_bssid}</span></div>
+        <div class="ag-item"><span class="ag-label">Trusted MAC: </span><span class="ag-val">${a.trusted_bssid}</span></div>
+        <div class="ag-item"><span class="ag-label">Was: </span><span class="ag-val">${a.trusted_security}</span></div>
+        <div class="ag-item"><span class="ag-label">Now: </span><span class="ag-val" style="color:var(--red)">${a.threat_security}</span></div>
+      </div>
+      <div class="ar-detail">${esc(a.details)}</div>
+    </div>`).join('');
+}
+
+// ── Render nearby networks ────────────────────
+function renderNetworks() {
+  const el = document.getElementById('net-list');
+  document.getElementById('net-count').textContent = allNetworks.length;
+  document.getElementById('s-near').textContent    = allNetworks.length;
+
+  if (!allNetworks.length) {
+    el.innerHTML = '<div class="empty"><div class="big">📶</div>No networks found.</div>';
+    return;
+  }
+
+  el.innerHTML = allNetworks.map(n => {
+    const isSel = selected && selected.bssid === n.bssid;
+    const sigClass = sigStrength(n.signal);
+    return `
+      <div class="net-row" onclick="selectNet(${JSON.stringify(JSON.stringify(n))})"
+           style="${isSel ? 'background:rgba(0,230,118,.06);border-left:2px solid var(--green)' : ''}">
+        <div class="net-ssid">${esc(n.ssid || '(hidden)')}</div>
+        <div class="net-bssid">${n.bssid}</div>
+        <div class="net-sec">${n.security}</div>
+        <div class="sig-bar ${sigClass}">
+          <span style="height:4px"></span><span style="height:7px"></span>
+          <span style="height:10px"></span><span style="height:13px"></span>
+        </div>
+      </div>`;
+  }).join('');
+}
+
+function sigStrength(dbm) {
+  if (dbm >= -55) return 's4';
+  if (dbm >= -70) return 's3';
+  if (dbm >= -80) return 's2';
+  return 's1';
+}
+
+function selectNet(jsonStr) {
+  selected = JSON.parse(jsonStr);
+  renderNetworks();
+}
+
+// ── Render trusted ────────────────────────────
+function renderTrusted(trusted) {
+  const el = document.getElementById('trust-list');
+  document.getElementById('trust-count').textContent = Object.keys(trusted).length;
+  document.getElementById('s-trust').textContent     = Object.keys(trusted).length;
+
+  if (!Object.keys(trusted).length) {
+    el.innerHTML = '<div style="padding:8px;color:var(--muted);font-size:.72rem">No trusted networks yet.</div>';
+    return;
+  }
+
+  el.innerHTML = Object.entries(trusted).map(([ssid, info]) => `
+    <div class="ti">
+      <div>
+        <div class="ti-ssid">${esc(ssid)}</div>
+        <div class="ti-count">${(info.bssids||[]).length} trusted MAC(s)</div>
+      </div>
+      <button class="ti-rm" onclick="untrustNet('${esc(ssid)}')">Remove</button>
+    </div>`).join('');
+}
+
+// ── Actions ───────────────────────────────────
+async function trustSelected() {
+  if (!selected) { alert('Click a network from the list first.'); return; }
+  await fetch('/api/trust', {
+    method: 'POST', headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({ ssid: selected.ssid, bssid: selected.bssid, security: selected.security })
+  });
+  selected = null;
+  await Promise.all([loadTrusted(), loadNetworks()]);
+}
+
+async function untrustNet(ssid) {
+  if (!confirm(`Remove '${ssid}' from trusted list?`)) return;
+  await fetch('/api/untrust', {
+    method: 'POST', headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({ ssid })
+  });
+  await loadTrusted();
+}
+
+async function refreshNetworks() {
+  await loadNetworks();
+}
+
+function esc(s) {
+  return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+init();
+setInterval(() => { loadNetworks(); loadStatus(); }, 30000);
+</script>
+</body>
+</html>

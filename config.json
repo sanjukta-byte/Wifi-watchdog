@@ -1,0 +1,13 @@
+{
+  "scan_interval": 30,
+  "web_port": 5000,
+  "log_path": "logs/alerts.jsonl",
+  "email": {
+    "smtp_host": "smtp.gmail.com",
+    "smtp_port": 587,
+    "smtp_user": "your-email@gmail.com",
+    "smtp_pass": "your-app-password",
+    "alert_emails": ["you@example.com"],
+    "email_min_severity": "HIGH"
+  }
+}
